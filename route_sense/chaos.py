@@ -28,6 +28,8 @@ class Provider:
     outages: tuple[tuple[float, float], ...] = ()  # (start, end) simulated times when every call fails
     slow: tuple[tuple[float, float, float], ...] = ()  # (start, end, latency multiplier)
     tags: frozenset[str] = frozenset({"text"})
+    knee: int = 1 << 30  # concurrent calls above which latency degrades
+    congestion: float = 0.0  # added latency multiplier per concurrent call above the knee
 
     def down(self, t: float) -> bool:
         return any(a <= t < b for a, b in self.outages)
@@ -126,7 +128,8 @@ def simulate(gateway: Gateway, providers: Sequence[Provider], traffic: Sequence[
                 break
             p = prov[lease.arm]
             res.attempts += 1
-            lat = p.latency_at(t) * (0.8 + 0.4 * rng.random())
+            over = max(0, gateway.inflight.get(lease.arm, 0) - p.knee)
+            lat = p.latency_at(t) * (1.0 + p.congestion * over) * (0.8 + 0.4 * rng.random())
             ok = not p.down(t) and rng.random() >= p.fail_rate
             q = (1.0 if rng.random() < p.quality else 0.0) if ok else 0.0
             counter += 1

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .aimd import AimdLimit
 from .router import ArmSpec, NoEligibleArm, Router
 
 _SCHEMA = """
@@ -37,7 +38,7 @@ class CapacityError(NoEligibleArm):
 
 
 class Gateway:
-    def __init__(self, path: str | Path, arms: Sequence[str | ArmSpec] | None = None, *, capacity: dict[str, int] | None = None,
+    def __init__(self, path: str | Path, arms: Sequence[str | ArmSpec] | None = None, *, capacity: dict[str, int] | None = None, adaptive: dict[str, Any] | None = None,
                  checkpoint_every: int = 500, synchronous: str = "NORMAL", **router_kwargs: Any) -> None:
         self.path = str(path)
         self._lock = threading.RLock()
@@ -46,6 +47,7 @@ class Gateway:
         self._db.execute(f"PRAGMA synchronous={'FULL' if synchronous.upper() == 'FULL' else 'NORMAL'}")
         self._db.executescript(_SCHEMA)
         self.capacity = dict(capacity or {})
+        self.adaptive = {a: AimdLimit(**cfg) for a, cfg in (adaptive or {}).items()}  # per-arm AIMD limits, in memory only
         self.checkpoint_every = checkpoint_every
         self.inflight: dict[str, int] = {}
         self._leases: dict[int, Lease] = {}
@@ -115,6 +117,10 @@ class Gateway:
         self._seq = seq0
         self.router = self._recover(None, {})
 
+    def _limit(self, arm: str) -> int:
+        lim = self.capacity.get(arm, 1 << 30)
+        return min(lim, self.adaptive[arm].slots) if arm in self.adaptive else lim
+
     def _maybe_checkpoint(self) -> None:
         if self.checkpoint_every and self._seq % self.checkpoint_every == 0:
             self.checkpoint()
@@ -123,7 +129,7 @@ class Gateway:
     def route(self, *, require: Iterable[str] = (), max_cost: float | None = None, max_latency: float | None = None) -> Lease:
         """Choose an arm, honouring constraints, breakers, budget and capacity. Raises ``CapacityError`` if only capacity blocks."""
         with self._lock:
-            full = [a for a, n in self.inflight.items() if n >= self.capacity.get(a, 1 << 30)]
+            full = [a for a, n in self.inflight.items() if n >= self._limit(a)]
             body = {"require": sorted(require), "max_cost": max_cost, "max_latency": max_latency, "exclude": sorted(full)}
             if full and not self.router.eligible(body["require"], max_cost, max_latency, full):
                 if self.router.eligible(body["require"], max_cost, max_latency):
@@ -161,6 +167,8 @@ class Gateway:
                 self._abort(seq0)
                 raise
             del self._leases[lease.id]
+            if lease.arm in self.adaptive:
+                self.adaptive[lease.arm].observe(latency, ok)
             self.inflight[lease.arm] -= 1
             self._maybe_checkpoint()
             return reward
