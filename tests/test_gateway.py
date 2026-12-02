@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import os
 import signal
 import subprocess
@@ -143,3 +144,49 @@ def test_sigkill_recovery(tmp_path):
         g.close()
     g = Gateway(p)
     assert g.router.rounds > 0 and sum(g.router.pulls.values()) == g.router.rounds
+
+
+class FlakyDb:
+    """Wraps the sqlite connection and fails the Nth COMMIT, to test that memory and journal stay in step."""
+
+    def __init__(self, db, fail_at):
+        self.db, self.fail_at, self.commits = db, fail_at, 0
+
+    def execute(self, sql, *a):
+        if sql == "COMMIT":
+            self.commits += 1
+            if self.commits == self.fail_at:
+                self.db.execute("ROLLBACK")
+                raise sqlite3.OperationalError("injected commit failure")
+        return self.db.execute(sql, *a)
+
+    def executescript(self, sql):
+        return self.db.executescript(sql)
+
+    def close(self):
+        self.db.close()
+
+
+def test_commit_failure_injection_keeps_memory_equal_to_disk(tmp_path):
+    import random
+    rng = random.Random(11)
+    for fail_at in (1, 2, 5, 17, 40):
+        p = tmp_path / f"f{fail_at}.db"
+        g = Gateway(p, ["a", "b", "c"], trip_after=2, cooldown=4, checkpoint_every=0)
+        g._db = FlakyDb(g._db, fail_at)
+        open_leases = []
+        for _ in range(60):
+            try:
+                if open_leases and rng.random() < 0.5:
+                    g.complete(open_leases.pop(), rng.random(), 0.1, ok=rng.random() > 0.2)
+                else:
+                    open_leases.append(g.route())
+            except sqlite3.OperationalError:
+                pass
+            # after every operation, the in-memory router must equal what the journal alone reconstructs
+            check = Gateway.__new__(Gateway)
+            check._db = g._db.db
+            check._lock = g._lock
+            check.replayed = 0
+            assert state(g) == json.dumps(Gateway._recover(check, None, {}).to_dict(), sort_keys=True)
+        g.close()

@@ -33,7 +33,7 @@ def _simulate(args: argparse.Namespace) -> int:
             traffic = traffic_from_jsonl(fh.read())
     else:
         traffic = poisson_traffic(args.n, args.rate, args.seed)
-    gw = gateway_for(provs, args.db, trip_after=args.trip_after, cooldown=args.cooldown)
+    gw = gateway_for(provs, args.db, trip_after=args.trip_after, cooldown=args.cooldown, cost_weight=args.cost_weight)
     json.dump(simulate(gw, provs, traffic, seed=args.seed, retries=args.retries).summary(), sys.stdout, indent=2)
     print()
     return 0
@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     sm.add_argument("--seed", type=int, default=1)
     sm.add_argument("--trip-after", type=int, default=3)
     sm.add_argument("--cooldown", type=int, default=20)
+    sm.add_argument("--cost-weight", type=float, default=0.0)
     sm.add_argument("--retries", type=int, default=1)
     sm.add_argument("--db", default=":memory:", help="journal path (default in memory)")
     args = ap.parse_args(argv)

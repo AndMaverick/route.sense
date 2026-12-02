@@ -15,6 +15,9 @@ from .offline import (
     ips,
     replay,
 )
+from .chaos import ChaosResult, Provider, Request, simulate
+from .gateway import CapacityError, Gateway, Lease
+from .pareto import ParetoRouter, Weights, dominates, hypervolume, pareto_front
 from .policies import UCB1, CheapestAboveFloor, EpsilonGreedy, Policy, Thompson
 from .router import (
     ArmSpec,
@@ -30,6 +33,18 @@ from .sim import Environment, SimResult, run
 __version__ = "0.2.0"
 
 __all__ = [
+    "CapacityError",
+    "ChaosResult",
+    "Gateway",
+    "Lease",
+    "ParetoRouter",
+    "Provider",
+    "Request",
+    "Weights",
+    "dominates",
+    "hypervolume",
+    "pareto_front",
+    "simulate",
     "UCB1",
     "ArmReport",
     "ArmSpec",
