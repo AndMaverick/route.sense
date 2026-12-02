@@ -22,6 +22,23 @@ def _policy(name: str, floor: float | None) -> Policy:
     return UCB1()
 
 
+def _simulate(args: argparse.Namespace) -> int:
+    from .chaos import Provider, gateway_for, poisson_traffic, simulate, traffic_from_jsonl
+
+    with open(args.providers, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    provs = [Provider(**{**d, "outages": tuple(tuple(o) for o in d.get("outages", ())), "tags": frozenset(d.get("tags", ["text"]))}) for d in raw]
+    if args.traffic:
+        with open(args.traffic, encoding="utf-8") as fh:
+            traffic = traffic_from_jsonl(fh.read())
+    else:
+        traffic = poisson_traffic(args.n, args.rate, args.seed)
+    gw = gateway_for(provs, args.db, trip_after=args.trip_after, cooldown=args.cooldown)
+    json.dump(simulate(gw, provs, traffic, seed=args.seed, retries=args.retries).summary(), sys.stdout, indent=2)
+    print()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="route_sense", description="Report on a model-call log and test routing policies against it.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -35,7 +52,19 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--policy", choices=["ucb", "thompson", "epsilon", "floor"], default="ucb")
     rp.add_argument("--cost-weight", type=float, default=0.0)
     rp.add_argument("--floor", type=float)
+    sm = sub.add_parser("simulate", help="replay traffic against provider failure scenarios through the gateway")
+    sm.add_argument("providers", help="JSON list of providers: name, quality, cost, latency, fail_rate, outages [[start, end]]")
+    sm.add_argument("--traffic", help="JSONL of {t, require, context}; default is generated Poisson traffic")
+    sm.add_argument("--n", type=int, default=1000)
+    sm.add_argument("--rate", type=float, default=2.0)
+    sm.add_argument("--seed", type=int, default=1)
+    sm.add_argument("--trip-after", type=int, default=3)
+    sm.add_argument("--cooldown", type=int, default=20)
+    sm.add_argument("--retries", type=int, default=1)
+    sm.add_argument("--db", default=":memory:", help="journal path (default in memory)")
     args = ap.parse_args(argv)
+    if args.cmd == "simulate":
+        return _simulate(args)
     with open(args.file, encoding="utf-8") as fh:
         records = offline.from_jsonl(fh.read())
     if not records:

@@ -1,0 +1,5 @@
+[
+  {"name": "cheap", "quality": 0.7, "cost": 0.2, "latency": 0.5, "outages": [[100, 300]]},
+  {"name": "mid", "quality": 0.85, "cost": 1.0, "latency": 1.0},
+  {"name": "big", "quality": 0.95, "cost": 4.0, "latency": 2.0, "fail_rate": 0.02}
+]
