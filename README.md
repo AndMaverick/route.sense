@@ -147,7 +147,7 @@ python -m pytest -q
 
 **Related repositories:** [model.ledger](https://github.com/AndMaverick/model.ledger) accounts for what each routing decision cost, call by call. [mao-framework](https://github.com/AndMaverick/mao-framework) has a smaller module, `mao.router`, that learns which permitted model earns its price inside a governed run.
 
-MIT licensed. Built by [AndMaverick LLC](https://www.andmaverick.com).
+Proprietary software of AndMaverick LLC; the original public baseline remains available under the MIT License (see LICENSE, LICENSE-MIT and NOTICE.md). Built by [AndMaverick LLC](https://www.andmaverick.com).
 
 ---
 

@@ -6,11 +6,11 @@ build-backend = "setuptools.build_meta"
 name = "route.sense"
 version = "0.2.0"
 description = "Model routing that learns which model earns its cost: UCB1, Thompson, cheapest-above-a-quality-floor, drift forgetting, circuit breakers, budgets, segment routing and offline evaluation from logs. Deterministic, dependency-free Python."
-classifiers = ["Typing :: Typed", "Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License"]
+classifiers = ["Typing :: Typed", "Programming Language :: Python :: 3", "License :: Other/Proprietary License"]
 keywords = ["llm", "routing", "bandit", "cost", "model-selection"]
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 authors = [{ name = "AndMaverick LLC" }]
 
 [tool.setuptools.packages.find]
