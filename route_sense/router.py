@@ -163,11 +163,12 @@ class Router:
         return until is not None and self.selections < until
 
     # ------------------------------------------------------------------------------------------- choosing
-    def eligible(self, require: Iterable[str] = (), max_cost: float | None = None, max_latency: float | None = None) -> list[str]:
-        need = set(require)
+    def eligible(self, require: Iterable[str] = (), max_cost: float | None = None, max_latency: float | None = None,
+                 exclude: Iterable[str] = ()) -> list[str]:
+        need, skip = set(require), set(exclude)
         out = []
         for a in self.arms:
-            if self.is_open(a) or not need <= self.specs[a].tags:
+            if a in skip or self.is_open(a) or not need <= self.specs[a].tags:
                 continue
             cost, lat = self.cost_estimate(a), self.latency_estimate(a)
             if max_cost is not None and cost is not None and cost > max_cost:
@@ -179,9 +180,10 @@ class Router:
             out.append(a)
         return out
 
-    def select(self, *, require: Iterable[str] = (), max_cost: float | None = None, max_latency: float | None = None) -> str:
+    def select(self, *, require: Iterable[str] = (), max_cost: float | None = None, max_latency: float | None = None,
+               exclude: Iterable[str] = ()) -> str:
         self.selections += 1
-        candidates = self.eligible(require, max_cost, max_latency)
+        candidates = self.eligible(require, max_cost, max_latency, exclude)
         if not candidates:
             if self.fallback is not None:
                 self.last = Decision(self.selections, self.fallback, (), None)
