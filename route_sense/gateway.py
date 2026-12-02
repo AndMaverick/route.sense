@@ -8,6 +8,7 @@ a lease whose process died is simply gone, and its capacity slot is free again a
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Sequence
@@ -20,8 +21,10 @@ from .router import ArmSpec, NoEligibleArm, Router
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, body TEXT NOT NULL, writer INTEGER);
 """
+
+SCHEMA_VERSION = 2  # 1: events(seq, kind, body), no version key. 2: adds events.writer and the schema_version key.
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,9 @@ class Gateway:
         self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(f"PRAGMA synchronous={'FULL' if synchronous.upper() == 'FULL' else 'NORMAL'}")
+        self._db.execute("PRAGMA busy_timeout=30000")
         self._db.executescript(_SCHEMA)
+        self._upgrade()
         self.capacity = dict(capacity or {})
         self.adaptive = {a: AimdLimit(**cfg) for a, cfg in (adaptive or {}).items()}  # per-arm AIMD limits, in memory only
         self.checkpoint_every = checkpoint_every
@@ -60,15 +65,42 @@ class Gateway:
         row = self._db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
         return row[0] if row else None
 
+    def _upgrade(self) -> None:
+        """Bring an older journal up to ``SCHEMA_VERSION`` in one transaction. A newer journal is refused, not guessed at."""
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            raw = self._meta("schema_version")
+            version = int(raw) if raw is not None else 1
+            if version > SCHEMA_VERSION:
+                raise ValueError(f"journal schema {version} is newer than this code ({SCHEMA_VERSION})")
+            if version < 2:
+                cols = [r[1] for r in self._db.execute("PRAGMA table_info(events)")]
+                if "writer" not in cols:
+                    self._db.execute("ALTER TABLE events ADD COLUMN writer INTEGER")
+            self._db.execute("INSERT OR REPLACE INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+
+    def _sync(self) -> None:
+        """Inside a write transaction: apply events other processes committed since this one last looked."""
+        if int(self._meta("checkpoint_seq") or 0) > self._seq:
+            self.router = self._recover(None, {})
+            return
+        for seq, kind, body in self._db.execute("SELECT seq, kind, body FROM events WHERE seq > ? ORDER BY seq", (self._seq,)).fetchall():
+            self._apply(self.router, kind, json.loads(body))
+            self._seq = seq
+
     def _recover(self, arms: Sequence[str | ArmSpec] | None, kwargs: dict[str, Any]) -> Router:
         snap = self._meta("checkpoint")
         if snap is None:
             if arms is None:
                 raise ValueError("a new journal needs arms")
             router = Router(arms, **kwargs)
-            self._db.execute("INSERT OR REPLACE INTO meta VALUES ('checkpoint', ?)", (json.dumps(router.to_dict()),))
-            self._db.execute("INSERT OR REPLACE INTO meta VALUES ('checkpoint_seq', '0')")
-            return router
+            self._db.execute("INSERT OR IGNORE INTO meta VALUES ('checkpoint', ?)", (json.dumps(router.to_dict()),))
+            self._db.execute("INSERT OR IGNORE INTO meta VALUES ('checkpoint_seq', '0')")
+            return self._recover(None, {})  # re-read, so two processes creating at once agree on the stored first state
         router = Router.from_dict(json.loads(snap))
         base = int(self._meta("checkpoint_seq") or 0)
         rows = self._db.execute("SELECT seq, kind, body FROM events WHERE seq > ? ORDER BY seq", (base,)).fetchall()
@@ -94,7 +126,7 @@ class Gateway:
 
     def _append(self, kind: str, body: dict[str, Any]) -> None:
         self._seq += 1
-        self._db.execute("INSERT INTO events VALUES (?,?,?)", (self._seq, kind, json.dumps(body, sort_keys=True)))
+        self._db.execute("INSERT INTO events VALUES (?,?,?,?)", (self._seq, kind, json.dumps(body, sort_keys=True), os.getpid()))
 
     def checkpoint(self) -> None:
         with self._lock:
@@ -137,6 +169,7 @@ class Gateway:
             seq0 = self._seq
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._sync()
                 self._append("S", body)
                 arm = self._apply(self.router, "S", body)
                 self._db.execute("COMMIT")
@@ -160,6 +193,7 @@ class Gateway:
             seq0 = self._seq
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                self._sync()
                 self._append("U", body)
                 reward = self._apply(self.router, "U", body)
                 self._db.execute("COMMIT")
