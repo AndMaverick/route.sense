@@ -190,3 +190,28 @@ def test_commit_failure_injection_keeps_memory_equal_to_disk(tmp_path):
             check.replayed = 0
             assert state(g) == json.dumps(Gateway._recover(check, None, {}).to_dict(), sort_keys=True)
         g.close()
+
+
+def test_random_operation_sequences_recover_exactly(tmp_path):
+    import random
+    for seed in range(12):
+        rng = random.Random(seed)
+        p = tmp_path / f"r{seed}.db"
+        g = Gateway(p, ["a", "b", "c"], trip_after=rng.randint(0, 3), cooldown=rng.randint(1, 8), discount=rng.choice([1.0, 0.95]),
+                    checkpoint_every=rng.choice([0, 7, 25]), capacity={"a": 2}, budget=None)
+        leases = []
+        for _ in range(150):
+            r = rng.random()
+            try:
+                if leases and r < 0.5:
+                    g.complete(leases.pop(rng.randrange(len(leases))), rng.random(), rng.random() * 0.3,
+                               latency=rng.random(), ok=rng.random() > 0.25)
+                elif r < 0.9:
+                    leases.append(g.route(max_cost=rng.choice([None, 0.2])))
+                else:
+                    g.checkpoint()
+            except (NoEligibleArm, ValueError):
+                pass
+        live = state(g)
+        g.close()
+        assert state(Gateway(p)) == live, seed
