@@ -1,19 +1,19 @@
 # Status
 
-All figures were produced by running the commands shown, on a shared 2 CPU container with other jobs running (load average about 2.0 at the final run, from `uptime`).
+All figures were produced by running the commands shown, on a shared 2 CPU container with other jobs running (load average 1.72 at the final run, from `uptime`).
 
 ## Size
 
 | | physical lines | non-blank lines |
 |---|---|---|
-| `route_sense/*.py` (git ls-files) | 1372 | 1139 |
-| `tests/*.py` (git ls-files) | 780 | 632 |
+| `route_sense/*.py` (git ls-files) | 1402 | 1164 |
+| `tests/*.py` (git ls-files) | 791 | 641 |
 
-New product modules this round: `pareto.py`, `gateway.py`, `chaos.py` (483 physical lines together), plus changes to `router.py` and `cli.py`.
+New product modules this round: `pareto.py`, `gateway.py`, `chaos.py` (513 physical lines together), plus changes to `router.py` and `cli.py`.
 
 ## Tests
 
-`python -m pytest -q`: 66 passed, 0 failed, 5.46 s. This includes the 57 original tests, unchanged. The slowest is the SIGKILL recovery test (about 2.1 s).
+`python -m pytest -q`: 67 passed, 0 failed, 4.60 s. This includes the 57 original tests, unchanged. The slowest is the SIGKILL recovery test (about 2.1 s).
 
 Coverage (`coverage run --branch -m pytest`, `route_sense/*`): 94 percent total. `gateway.py` 90, `chaos.py` 94, `pareto.py` 96, `cli.py` 90, `policies.py` 87.
 

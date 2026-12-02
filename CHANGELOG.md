@@ -8,4 +8,5 @@ Entries correspond to real commits in this repository.
 - `dbf7255` Deterministic provider failure simulation and traffic replay (`route_sense/chaos.py`), and the `simulate` CLI command.
 - `4ef90d8` New APIs exported from the package, commit-failure injection test, `benchmarks/bench_gateway.py`.
 - `9da3659` Randomized recovery property test.
-- README serving section.
+- `f02a069` Multi-seed `evaluate` for comparing gateway configurations on recorded traffic.
+- README serving section, STATUS and docs/EVOLUTION.

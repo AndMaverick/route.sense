@@ -27,6 +27,7 @@ New work, local commits only:
 - `dbf7255` Failure simulation, traffic replay, simulate CLI.
 - `4ef90d8` Exports, commit-failure injection test, benchmark.
 - `9da3659` Randomized recovery property test.
+- `f02a069` Multi-seed configuration evaluation (`chaos.evaluate`).
 - README and documentation commits follow in the log.
 
 ## 2. Defects and corrections
@@ -45,7 +46,7 @@ No genuine defects were found in the baseline code during this work. The only ch
 
 - Pareto: `route_sense/pareto.py` (`pareto_front`, `front_ranks`, `hypervolume`, `ParetoRouter.choose`). Tests: `tests/test_pareto.py` (randomized front properties, exact hypervolume cases, constraints).
 - Durable gateway: `route_sense/gateway.py` (`Gateway.route`, `complete`, `checkpoint`, `_recover`, `_abort`). Tests: `tests/test_gateway.py` (recovery equality, checkpoint compaction, capacity, 8 threads over 480 calls, SIGKILL of a child process three times, injected commit failures, 12 randomized operation sequences).
-- Failure replay: `route_sense/chaos.py` (`simulate`, `Provider`, traffic JSONL). Tests: `tests/test_chaos.py`.
+- Failure replay: `route_sense/chaos.py` (`simulate`, `Provider`, traffic JSONL). `evaluate` runs several gateway configurations over the same traffic and seeds. Tests: `tests/test_chaos.py` (repeatability, breaker versus no breaker, total outage reported, capacity shedding, malformed traffic).
 
 ## 5. Unresolved challenges kept on purpose
 
@@ -57,7 +58,7 @@ No genuine defects were found in the baseline code during this work. The only ch
 ## 6. Reproduction
 
 ```
-python -m pytest -q                                   # 66 passed
+python -m pytest -q                                   # 67 passed
 python -m coverage run --branch -m pytest -q && python -m coverage report --include='route_sense/*'   # 94 percent
 PYTHONPATH=. python benchmarks/bench_gateway.py       # figures in STATUS.md
 python -m route_sense simulate examples/providers.json --n 1000 --cost-weight 0.3
