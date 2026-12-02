@@ -154,3 +154,33 @@ def simulate(gateway: Gateway, providers: Sequence[Provider], traffic: Sequence[
 def gateway_for(providers: Sequence[Provider], path: str = ":memory:", **kwargs: object) -> Gateway:
     specs = [ArmSpec(p.name, p.tags, cost_hint=p.cost, latency_hint=p.latency) for p in providers]
     return Gateway(path, specs, **kwargs)  # type: ignore[arg-type]
+
+
+@dataclass(frozen=True)
+class ConfigScore:
+    name: str
+    availability: float
+    cost: float
+    p95: float
+    runs: int
+
+    def as_dict(self) -> dict[str, float | int | str]:
+        return {"name": self.name, "availability": round(self.availability, 4), "cost": round(self.cost, 4), "p95": round(self.p95, 4), "runs": self.runs}
+
+
+def evaluate(configs: dict[str, dict[str, object]], providers: Sequence[Provider], traffic: Sequence[Request], seeds: Sequence[int] = (1, 2, 3),
+             *, retries: int = 1) -> list[ConfigScore]:
+    """Run each gateway configuration (keyword arguments for ``gateway_for``) over the same traffic and several seeds.
+    Returns mean availability, mean cost per request and mean p95 latency, best availability first. Every run is
+    deterministic, so the same inputs give the same table."""
+    out = []
+    for name, kw in configs.items():
+        av = co = p95 = 0.0
+        for seed in seeds:
+            r = simulate(gateway_for(providers, **kw), providers, traffic, seed=seed, retries=retries)  # type: ignore[arg-type]
+            av += r.availability
+            co += r.cost / max(r.total, 1)
+            p95 += r.percentile(0.95)
+        n = len(seeds)
+        out.append(ConfigScore(name, av / n, co / n, p95 / n, n))
+    return sorted(out, key=lambda s: (-s.availability, s.cost, s.name))

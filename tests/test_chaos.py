@@ -62,3 +62,14 @@ def test_cli_simulate(tmp_path, capsys):
     assert main(["simulate", str(f), "--n", "50"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["total"] == 50 and out["served"] + out["failed"] + out["shed"] == 50
+
+
+def test_evaluate_ranks_breaker_above_no_breaker_and_is_deterministic():
+    from route_sense.chaos import evaluate
+    provs = [Provider("cheap", 0.7, 0.2, 0.5, outages=((100.0, 300.0),)), Provider("mid", 0.85, 1.0, 1.0), Provider("big", 0.95, 4.0, 2.0)]
+    traffic = poisson_traffic(600, 2.0, seed=5)
+    cfgs = {"no_breaker": {"cost_weight": 0.3}, "breaker": {"cost_weight": 0.3, "trip_after": 3, "cooldown": 20}}
+    a = evaluate(cfgs, provs, traffic, seeds=(1, 2, 3))
+    assert [s.as_dict() for s in a] == [s.as_dict() for s in evaluate(cfgs, provs, traffic, seeds=(1, 2, 3))]
+    assert a[0].name == "breaker" and a[0].availability > a[1].availability
+    assert all(s.runs == 3 for s in a)
