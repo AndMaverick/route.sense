@@ -28,11 +28,16 @@ New work, local commits only:
 - `4ef90d8` Exports, commit-failure injection test, benchmark.
 - `9da3659` Randomized recovery property test.
 - `f02a069` Multi-seed configuration evaluation (`chaos.evaluate`).
-- README and documentation commits follow in the log.
+- `d77a283` Estimators and Bayesian Thompson policy.
+- `d4726eb` AIMD adaptive concurrency.
+- `ec10871` Journal schema v2, upgrade, multi-process contention.
+- README and documentation commits are in the log.
 
 ## 2. Defects and corrections
 
 No genuine defects were found in the baseline code during this work. The only change to existing code is additive: `Router.select` and `Router.eligible` accept `exclude`, defaulting to empty. One defect class was caught in the new code before commit by a mutation check: if a commit fails after the in-memory router has advanced, memory and journal diverge. `Gateway._abort` rebuilds the router from the journal; `test_commit_failure_injection_keeps_memory_equal_to_disk` fails when that rebuild is removed (verified by disabling it).
+
+Defects found in earlier work of this session while extending it: without catch-up, two processes sharing a journal would collide on the event sequence (primary key conflict) and diverge. This was found by reasoning before the multi-process test was written, not from a shipped failure; the fix is `Gateway._sync`, which applies other writers' events inside the write transaction, and creation now uses INSERT OR IGNORE then re-reads so two processes creating the same journal agree.
 
 ## 3. Architectural decisions and tradeoffs
 
@@ -48,9 +53,15 @@ No genuine defects were found in the baseline code during this work. The only ch
 - Durable gateway: `route_sense/gateway.py` (`Gateway.route`, `complete`, `checkpoint`, `_recover`, `_abort`). Tests: `tests/test_gateway.py` (recovery equality, checkpoint compaction, capacity, 8 threads over 480 calls, SIGKILL of a child process three times, injected commit failures, 12 randomized operation sequences).
 - Failure replay: `route_sense/chaos.py` (`simulate`, `Provider`, traffic JSONL). `evaluate` runs several gateway configurations over the same traffic and seeds. Tests: `tests/test_chaos.py` (repeatability, breaker versus no breaker, total outage reported, capacity shedding, malformed traffic).
 
+- Estimators: `route_sense/estimators.py` (`DecayedBeta`, `DecayedQuantiles`, `LearningRouter`, `BayesThompson`). Tests: `tests/test_estimators.py` (closed-form Beta mean and variance with decay, brute-force quantile comparison over random streams, seeded regret comparison).
+- Adaptive concurrency: `route_sense/aimd.py` (`AimdLimit`), `Gateway._limit`, `Provider.knee` and `congestion` in `chaos.py`. Tests: `tests/test_aimd.py`.
+- Journal versioning and multi-process: `Gateway._upgrade`, `Gateway._sync`, `SCHEMA_VERSION`. Tests: `tests/test_journal_multiprocess.py` (real processes, one SIGKILLed, upgrade from a journal written by the code at commit `22bb20b` extracted with `git archive`, newer schema refused).
+
 ## 5. Unresolved challenges kept on purpose
 
-- Single writer process per journal.
+- Capacity and AIMD limits are per process; processes share routing state but not leases.
+- Estimator and AIMD state are not journaled, so they restart cold.
+- Under the seeded drift test, plain discounting of the existing UCB1 router did worse than no discounting (97.7 versus 87.2); this is left as measured.
 - Global lock around routing: throughput is bounded by one SQLite transaction per event.
 - The simulator has no correlated failures or retry storms.
 - The cost and latency optimism in `ParetoRouter.point` is a heuristic.
@@ -58,7 +69,7 @@ No genuine defects were found in the baseline code during this work. The only ch
 ## 6. Reproduction
 
 ```
-python -m pytest -q                                   # 67 passed
+python -m pytest -q                                   # 80 passed
 python -m coverage run --branch -m pytest -q && python -m coverage report --include='route_sense/*'   # 94 percent
 PYTHONPATH=. python benchmarks/bench_gateway.py       # figures in STATUS.md
 python -m route_sense simulate examples/providers.json --n 1000 --cost-weight 0.3

@@ -102,6 +102,8 @@ In-flight leases are not durable: a lease whose process died is gone and its slo
 python -m route_sense simulate examples/providers.json --n 1000 --cost-weight 0.3
 ```
 
+Further pieces: `LearningRouter` with `BayesThompson` (decayed Beta quality posterior, decayed cost and latency quantiles), `Gateway(adaptive={"large": {...}})` for AIMD concurrency limits that shrink when latency rises, and several processes may share one journal path (each catches up on the others' events). Journals carry a schema version and older ones are upgraded on open.
+
 ## Learn from the logs you already have
 
 Pass `log=[]` to a router and every outcome is recorded with the probability the policy had of choosing that model. Or bring your own JSONL (`arm`, `quality`, `cost`).
