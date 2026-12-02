@@ -68,6 +68,40 @@ model = router.select(require=["vision"], max_cost=0.05, max_latency=4.0)
 - **Segments.** `ContextRouter` keeps one router per task type or tenant, each starting from the global averages through a prior, so a new segment does not start cold.
 - **State.** `router.to_dict()` and `Router.from_dict()` round trip everything, including the random stream, so a restored router continues exactly where it stopped.
 
+## Serving: Pareto choice, durable gateway, failure replay
+
+Three layers sit on top of the router for running it as infrastructure.
+
+**Multi-objective choice.** `ParetoRouter` keeps quality, cost and latency as separate objectives instead of folding them into one number. It computes the non-dominated front on optimistic intervals (so an unmeasured arm is not dropped early), applies hard constraints, and picks one arm from the front by weighted distance to the ideal point.
+
+```python
+from route_sense import Router, ArmSpec, ParetoRouter, Weights
+
+p = ParetoRouter(Router([ArmSpec("small", cost_hint=0.1), ArmSpec("large", cost_hint=2.0)]))
+choice = p.choose(Weights(quality=1, cost=2, latency=0), min_quality=0.8, max_cost=1.0)
+choice.arm, choice.front
+```
+
+`dominates`, `pareto_front`, `front_ranks` and an exact 3-D `hypervolume` are available on their own for comparing routing configurations.
+
+**Durable gateway.** `Gateway(path, arms, capacity={"large": 8})` wraps a router with a lock, per-arm concurrency limits and a SQLite (WAL) journal. Each selection and outcome is committed before the call returns. Reopening the same path replays the journal on top of the last checkpoint and gives back exactly the state a restarted process needs, including breaker state, budget and the random stream.
+
+```python
+from route_sense import Gateway
+
+g = Gateway("router.db", ["small", "large"], capacity={"large": 8}, trip_after=3)
+lease = g.route(require=[], max_latency=4.0)      # raises CapacityError or NoEligibleArm
+g.complete(lease, quality=1.0, cost=0.02, latency=0.8)
+```
+
+In-flight leases are not durable: a lease whose process died is gone and its slot is free after restart.
+
+**Failure simulation and replay.** `simulate` replays timestamped traffic (generate it, or load recorded JSONL) against scripted providers with outage windows, slowdowns and failure rates, in simulated time with seeded draws.
+
+```
+python -m route_sense simulate examples/providers.json --n 1000 --cost-weight 0.3
+```
+
 ## Learn from the logs you already have
 
 Pass `log=[]` to a router and every outcome is recorded with the probability the policy had of choosing that model. Or bring your own JSONL (`arm`, `quality`, `cost`).
@@ -106,7 +140,7 @@ Pairs with [eval.forge](https://github.com/AndMaverick/eval.forge) for the quali
 ## Tests
 
 ```
-python -m unittest discover -s tests -t . -v
+python -m pytest -q
 ```
 
 **Related repositories:** [model.ledger](https://github.com/AndMaverick/model.ledger) accounts for what each routing decision cost, call by call. [mao-framework](https://github.com/AndMaverick/mao-framework) has a smaller module, `mao.router`, that learns which permitted model earns its price inside a governed run.
